@@ -8,6 +8,7 @@ import { useWishlist } from '../context/WishlistContext';
 import ChatMessages from './ChatMessages';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
+import { validateChatMessage } from '../utils/validation';
 
 const ChatWidget = ({ onClose }) => {
   const { token, user } = useAuth();
@@ -104,7 +105,11 @@ const ChatWidget = ({ onClose }) => {
   };
 
   const handleSend = async () => {
-    if (!input.trim()) return;
+    const messageCheck = validateChatMessage(input);
+    if (!messageCheck.valid) {
+      toast.error(messageCheck.message);
+      return;
+    }
 
     if (!token) {
       setMessages(prev => [...prev, {
@@ -115,14 +120,15 @@ const ChatWidget = ({ onClose }) => {
       return;
     }
 
-    const userMessage = { type: 'text', message: input, isUser: true };
+    const trimmedMessage = messageCheck.value;
+    const userMessage = { type: 'text', message: trimmedMessage, isUser: true };
     setMessages(prev => [...prev, userMessage]);
     setInput('');
     setIsLoading(true);
 
     try {
       const response = await axiosInstance.post('/api/ai', {
-        message: input,
+        message: trimmedMessage,
         cartContext: { items: cartItems, total: cartTotal },
         currentRoute: window.location.pathname
       });
@@ -263,6 +269,7 @@ const ChatWidget = ({ onClose }) => {
               <input
                 type="text"
                 value={input}
+                maxLength={500}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="TYPE YOUR MESSAGE..."

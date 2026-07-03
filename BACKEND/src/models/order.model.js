@@ -6,7 +6,19 @@ const schema = new mongoose.Schema({
         ref : "User"
     },
 
-    products : Array,
+    products : [{
+        product: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Product"
+        },
+        quantity: {
+            type: Number,
+            default: 1
+        },
+        title: String,
+        price: Number,
+        image: String
+    }],
     totalPrice : Number,
     status : {
         type : String,

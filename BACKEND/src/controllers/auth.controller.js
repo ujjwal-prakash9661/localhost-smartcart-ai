@@ -146,28 +146,161 @@ export const verifyEmailOTP = async (req, res) => {
         }
 
         if (savedData.otp === otp) {
-            emailOtps.delete(email); // Clear OTP after success
-
+            // Don't delete OTP yet - keep it for user setup if needed
             let user = await User.findOne({ email });
+            
             if (!user) {
-                // Auto-register if user doesn't exist
-                user = await User.create({
-                    email,
-                    name: `User ${email.split('@')[0]}`,
-                    password: "email-otp-login"
+                // User doesn't exist - return flag to show details form
+                return res.json({
+                    needsDetails: true,
+                    email
+                });
+            } else {
+                // Existing user - delete OTP and log in
+                emailOtps.delete(email);
+                res.json({
+                    user,
+                    token: generateToken(user._id),
+                    needsDetails: false
                 });
             }
-
-            res.json({
-                user,
-                token: generateToken(user._id)
-            });
         } else {
             res.status(400).json({ message: "Invalid OTP" });
         }
     } catch (error) {
         console.error("Verify Email OTP Error:", error);
         res.status(500).json({ message: "Verification failed" });
+    }
+};
+
+export const completeUserSetup = async (req, res) => {
+    try {
+        const { email, name, otp } = req.body;
+        
+        // Verify OTP is still valid
+        const savedData = emailOtps.get(email);
+        if (!savedData || Date.now() > savedData.expiresAt || savedData.otp !== otp) {
+            return res.status(400).json({ message: "Invalid or expired OTP" });
+        }
+
+        // Check if user already exists (in case they refreshed)
+        let user = await User.findOne({ email });
+        if (!user) {
+            user = await User.create({
+                email,
+                name: name || `User ${email.split('@')[0]}`,
+                password: "email-otp-login"
+            });
+        }
+
+        // Clear OTP now that user is set up
+        emailOtps.delete(email);
+
+        res.json({
+            user,
+            token: generateToken(user._id)
+        });
+    } catch (error) {
+        console.error("Complete User Setup Error:", error);
+        res.status(500).json({ message: "Failed to complete user setup" });
+    }
+};
+
+// Send OTP for forgot password
+export const sendForgotPasswordOTP = async (req, res) => {
+    try {
+        const { email } = req.body;
+        if (!email) return res.status(400).json({ message: "Email is required" });
+
+        // Check if user exists
+        const user = await User.findOne({ email });
+        if (!user) {
+            return res.status(404).json({ message: "No user found with this email" });
+        }
+
+        // Generate and send OTP
+        const otp = Math.floor(1000 + Math.random() * 9000).toString();
+        const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes
+        emailOtps.set(email, { otp, expiresAt, type: 'forgot-password' });
+
+        const htmlContent = `
+            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+                <h2 style="color: #00FFCC; text-align: center;">Password Reset Request</h2>
+                <p style="font-size: 16px; color: #333; text-align: center;">You requested to reset your password. Use the code below:</p>
+                <div style="background: #0A0A0A; padding: 20px; text-align: center; margin: 20px 0; border-radius: 8px;">
+                    <h1 style="color: #00FFCC; font-size: 36px; margin: 0; letter-spacing: 10px;">${otp}</h1>
+                </div>
+                <p style="font-size: 14px; color: #666; text-align: center;">This code is valid for 10 minutes only. If you didn't request this, ignore this email.</p>
+            </div>
+        `;
+
+        await sendEmail(email, "SmartCart AI - Password Reset OTP", htmlContent);
+        
+        res.json({ 
+            message: "Password reset OTP sent to your email",
+            otp: otp // For testing
+        });
+    } catch (error) {
+        console.error("Send Forgot Password OTP Error:", error);
+        res.status(500).json({ message: "Failed to send OTP" });
+    }
+};
+
+// Verify OTP for forgot password
+export const verifyForgotPasswordOTP = async (req, res) => {
+    try {
+        const { email, otp } = req.body;
+        const savedData = emailOtps.get(email);
+        
+        if (!savedData || Date.now() > savedData.expiresAt || savedData.otp !== otp || savedData.type !== 'forgot-password') {
+            return res.status(400).json({ message: "Invalid or expired OTP" });
+        }
+
+        // Don't delete OTP yet - keep it for password reset
+        res.json({ 
+            message: "OTP verified successfully",
+            verified: true
+        });
+    } catch (error) {
+        console.error("Verify Forgot Password OTP Error:", error);
+        res.status(500).json({ message: "Verification failed" });
+    }
+};
+
+// Reset password
+export const resetPassword = async (req, res) => {
+    try {
+        const { email, otp, newPassword } = req.body;
+        
+        // Verify OTP
+        const savedData = emailOtps.get(email);
+        if (!savedData || Date.now() > savedData.expiresAt || savedData.otp !== otp || savedData.type !== 'forgot-password') {
+            return res.status(400).json({ message: "Invalid or expired OTP" });
+        }
+
+        // Hash new password
+        const hashedPassword = await bcrypt.hash(newPassword, 10);
+        
+        // Update user
+        const user = await User.findOneAndUpdate(
+            { email },
+            { password: hashedPassword },
+            { new: true }
+        );
+
+        if (!user) {
+            return res.status(404).json({ message: "User not found" });
+        }
+
+        // Clear OTP
+        emailOtps.delete(email);
+
+        res.json({
+            message: "Password reset successfully"
+        });
+    } catch (error) {
+        console.error("Reset Password Error:", error);
+        res.status(500).json({ message: "Failed to reset password" });
     }
 };
 

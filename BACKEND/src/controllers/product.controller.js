@@ -1,7 +1,20 @@
 import Product from "../models/product.model.js"
+import InventoryTransaction from "../models/inventoryTransaction.model.js"
 
 export const createProduct = async(req, res) => {
     const product = await Product.create(req.body)
+    
+    // Create inventory transaction for product addition
+    if (product.inventory > 0) {
+        await InventoryTransaction.create({
+            product: product._id,
+            type: "ADD",
+            quantity: product.inventory,
+            price: product.price,
+            totalValue: product.price * product.inventory
+        })
+    }
+    
     res.json(product)
 };
 
@@ -12,6 +25,20 @@ export const bulkCreateProducts = async (req, res) => {
       return res.status(400).json({ message: "Please provide an array of products" });
     }
     const createdProducts = await Product.insertMany(products);
+    
+    // Create inventory transactions for all products
+    const transactions = createdProducts.filter(p => p.inventory > 0).map(p => ({
+        product: p._id,
+        type: "ADD",
+        quantity: p.inventory,
+        price: p.price,
+        totalValue: p.price * p.inventory
+    }))
+    
+    if (transactions.length > 0) {
+        await InventoryTransaction.insertMany(transactions)
+    }
+    
     res.status(201).json(createdProducts);
   } catch (err) {
     res.status(500).json({ message: err.message });

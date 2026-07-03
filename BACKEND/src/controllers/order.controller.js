@@ -1,19 +1,53 @@
 import Product from "../models/product.model.js"
 import Order from "../models/order.model.js"
+import InventoryTransaction from "../models/inventoryTransaction.model.js"
 
 export const placeOrder = async (req, res) => {
   try {
     const { products, location, paymentMethod, paymentStatus } = req.body
     
+    // Products should now be an array of { productId, quantity }
+    const productIds = products.map(p => p.productId || p._id || p)
     const dbProducts = await Product.find({
-      _id: { $in: products }
+      _id: { $in: productIds }
     })
     
-    const orderItems = products.map(id => {
-      return dbProducts.find(p => p._id.toString() === id.toString())
-    }).filter(Boolean)
+    // Check inventory and prepare order items
+    const orderItems = []
+    const insufficientStock = []
+    
+    for (const item of products) {
+      const productId = item.productId || item._id || item
+      const quantity = item.quantity || 1
+      
+      const dbProduct = dbProducts.find(p => p._id.toString() === productId.toString())
+      
+      if (!dbProduct) {
+        return res.status(404).json({ message: `Product ${productId} not found` })
+      }
+      
+      if (dbProduct.inventory < quantity) {
+        insufficientStock.push(`${dbProduct.title} (Only ${dbProduct.inventory} in stock)`)
+        continue
+      }
+      
+      orderItems.push({
+        product: dbProduct._id,
+        quantity,
+        title: dbProduct.title,
+        price: dbProduct.price,
+        image: dbProduct.image
+      })
+    }
+    
+    if (insufficientStock.length > 0) {
+      return res.status(400).json({ 
+        message: "Insufficient stock for some products", 
+        details: insufficientStock 
+      })
+    }
 
-    const totalPrice = orderItems.reduce((acc, item) => acc + item.price, 0)
+    const totalPrice = orderItems.reduce((acc, item) => acc + (item.price * item.quantity), 0)
 
     const order = await Order.create({
       user: req.user.id,
@@ -23,6 +57,22 @@ export const placeOrder = async (req, res) => {
       paymentMethod: paymentMethod,
       paymentStatus: paymentStatus
     })
+    
+    // Decrement inventory and create transactions
+    for (const item of orderItems) {
+      await Product.findByIdAndUpdate(item.product, {
+        $inc: { inventory: -item.quantity }
+      })
+      
+      await InventoryTransaction.create({
+        product: item.product,
+        type: "ORDER",
+        quantity: item.quantity,
+        price: item.price,
+        totalValue: item.price * item.quantity,
+        orderId: order._id
+      })
+    }
 
     res.json(order)
 

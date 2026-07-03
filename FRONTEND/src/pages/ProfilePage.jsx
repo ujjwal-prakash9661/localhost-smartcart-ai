@@ -4,6 +4,15 @@ import { User, Mail, Shield, MapPin, CreditCard, Bell, LogOut, Camera, ChevronRi
 import { useAuth } from '../context/AuthContext';
 import axiosInstance from '../utils/axiosInstance';
 import { useNavigate } from 'react-router-dom';
+import toast from 'react-hot-toast';
+import {
+  validateAddress,
+  validateCardPayment,
+  validateImageFile,
+  validatePasswordMatch,
+  validateProfileUpdate,
+  validateUpi,
+} from '../utils/validation';
 
 const ProfilePage = () => {
   const { user, logout, updateUser } = useAuth();
@@ -58,37 +67,48 @@ const ProfilePage = () => {
 
   const handleImageUpload = async (e) => {
     const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        const base64 = reader.result;
-        const result = await updateUser({ avatar: base64 });
-        if (!result.success) {
-          alert(`Upload Error: ${result.message}`);
-        }
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+
+    const fileCheck = validateImageFile(file);
+    if (!fileCheck.valid) {
+      toast.error(fileCheck.message);
+      e.target.value = '';
+      return;
     }
+
+    const reader = new FileReader();
+    reader.onloadend = async () => {
+      const base64 = reader.result;
+      const result = await updateUser({ avatar: base64 });
+      if (!result.success) {
+        toast.error(result.message || 'Upload failed.');
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleRemoveImage = async (e) => {
     e.stopPropagation();
     const result = await updateUser({ avatar: '' });
     if (!result.success) {
-      alert(`Remove Error: ${result.message}`);
+      toast.error(result.message || 'Failed to remove avatar.');
     }
   };
 
   const handleAddAddress = async (e) => {
     e.preventDefault();
-    if (!newAddr.text.trim()) return;
-    const newAddresses = [...addresses, { type: newAddr.type, text: newAddr.text, isDefault: addresses.length === 0 }];
+    const addressCheck = validateAddress(newAddr.text);
+    if (!addressCheck.valid) {
+      toast.error(addressCheck.message);
+      return;
+    }
+    const newAddresses = [...addresses, { type: newAddr.type, text: addressCheck.value, isDefault: addresses.length === 0 }];
     const result = await updateUser({ addresses: newAddresses });
     if (result.success) {
       setNewAddr({ type: 'HOME', text: '' });
       setIsAddingAddress(false);
     } else {
-      alert(`Failed to add address: ${result.message}`);
+      toast.error(result.message || 'Failed to add address.');
     }
   };
 
@@ -102,30 +122,24 @@ const ProfilePage = () => {
     let paymentData = { type: newPayment.type, isDefault: paymentMethods.length === 0 };
     
     if (newPayment.type === 'CARD') {
+      const cardCheck = validateCardPayment(newPayment);
+      if (!cardCheck.valid) {
+        toast.error(cardCheck.message);
+        return;
+      }
       const cleanCard = newPayment.cardNumber.replace(/\D/g, '');
-      if (cleanCard.length < 15) {
-        alert("Please enter a valid card number");
-        return;
-      }
-      if (newPayment.cvv.length < 3) {
-        alert("Please enter a valid CVV");
-        return;
-      }
-      if (newPayment.expiry.length < 5) {
-        alert("Please enter a valid expiry date (MM/YY)");
-        return;
-      }
-      
+
       // Determine card type roughly
       paymentData.cardType = cleanCard.startsWith('4') ? 'VISA' : cleanCard.startsWith('5') ? 'MASTERCARD' : 'AMEX';
       paymentData.last4 = cleanCard.slice(-4);
       paymentData.expiry = newPayment.expiry;
     } else {
-      if (!newPayment.upiId.includes('@')) {
-        alert("Please enter a valid UPI ID");
+      const upiCheck = validateUpi(newPayment.upiId);
+      if (!upiCheck.valid) {
+        toast.error(upiCheck.message);
         return;
       }
-      paymentData.upiId = newPayment.upiId;
+      paymentData.upiId = upiCheck.value;
     }
 
     const newPaymentMethods = [...paymentMethods, paymentData];
@@ -134,7 +148,7 @@ const ProfilePage = () => {
       setNewPayment({ type: 'CARD', cardType: 'VISA', cardNumber: '', expiry: '', cvv: '', cardName: '', upiId: '' });
       setIsAddingPayment(false);
     } else {
-      alert(`Failed to add payment method: ${result.message}`);
+      toast.error(result.message || 'Failed to add payment method.');
     }
   };
 
@@ -171,15 +185,21 @@ const ProfilePage = () => {
 
   const handleUpdateProfile = async () => {
     if (isEditing) {
+      const profileCheck = validateProfileUpdate(editUser);
+      if (!profileCheck.valid) {
+        toast.error(profileCheck.message);
+        return;
+      }
       const result = await updateUser({ 
-        name: editUser.name, 
-        email: editUser.email,
-        phone: editUser.phone
+        name: editUser.name.trim(), 
+        email: editUser.email.trim(),
+        phone: editUser.phone?.trim() || ''
       });
       if (result.success) {
         setIsEditing(false);
+        toast.success('Profile updated successfully.');
       } else {
-        alert(result.message);
+        toast.error(result.message || 'Failed to update profile.');
       }
     } else {
       setIsEditing(true);
@@ -188,20 +208,17 @@ const ProfilePage = () => {
 
   const handlePasswordChange = async (e) => {
     e.preventDefault();
-    if (passwords.new !== passwords.confirm) {
-      alert("Passwords do not match");
-      return;
-    }
-    if (passwords.new.length < 6) {
-      alert("Password must be at least 6 characters");
+    const passwordCheck = validatePasswordMatch(passwords.new, passwords.confirm);
+    if (!passwordCheck.valid) {
+      toast.error(passwordCheck.message);
       return;
     }
     const result = await updateUser({ password: passwords.new });
     if (result.success) {
-      alert("Password updated successfully!");
+      toast.success('Password updated successfully.');
       setPasswords({ new: '', confirm: '' });
     } else {
-      alert(result.message);
+      toast.error(result.message || 'Failed to update password.');
     }
   };
 
@@ -493,8 +510,10 @@ const ProfilePage = () => {
                          {isEditing ? (
                            <input 
                              type="tel" 
+                             inputMode="numeric"
+                             maxLength={10}
                              value={editUser.phone}
-                             onChange={(e) => setEditUser({...editUser, phone: e.target.value})}
+                             onChange={(e) => setEditUser({...editUser, phone: e.target.value.replace(/\D/g, '').slice(0, 10)})}
                              className="w-full bg-transparent border-b border-[var(--theme-accent)] pb-2 text-white text-sm focus:outline-none transition-colors placeholder-[#4B5563]"
                              placeholder="N/A"
                            />

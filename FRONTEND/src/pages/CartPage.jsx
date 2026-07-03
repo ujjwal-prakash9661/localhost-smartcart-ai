@@ -6,6 +6,7 @@ import { useCart } from '../context/CartContext';
 import { useNavigate } from 'react-router-dom';
 import axiosInstance from '../utils/axiosInstance';
 import toast from 'react-hot-toast';
+import { validateShippingForm } from '../utils/validation';
 
 const CheckoutModal = ({ isOpen, onClose, total, cartItems, clearCart, user }) => {
   const [step, setStep] = useState(1); // 1: Shipping, 2: Payment
@@ -34,7 +35,22 @@ const CheckoutModal = ({ isOpen, onClose, total, cartItems, clearCart, user }) =
     }
   }, [user, isOpen]);
 
+  const handleContinueToPayment = () => {
+    const shippingCheck = validateShippingForm(data);
+    if (!shippingCheck.valid) {
+      toast.error(shippingCheck.message);
+      return;
+    }
+    setStep(2);
+  };
+
   const handleRazorpayPayment = async () => {
+    const shippingCheck = validateShippingForm(data);
+    if (!shippingCheck.valid) {
+      toast.error(shippingCheck.message);
+      return;
+    }
+
     setIsProcessing(true);
     try {
       // 1. Create Order on Backend
@@ -60,7 +76,10 @@ const CheckoutModal = ({ isOpen, onClose, total, cartItems, clearCart, user }) =
 
             if (verifyData.message === "Payment verified successfully") {
               // 3. Place Final Order in Database
-              const products = cartItems.flatMap(item => Array(item.quantity || 1).fill(item._id));
+              const products = cartItems.map(item => ({
+                productId: item._id,
+                quantity: item.quantity || 1
+              }));
               const fullAddress = `${data.address}, ${data.city}, ${data.state}, ${data.country} - ${data.pincode}`;
               
               await axiosInstance.post('/api/orders', { 
@@ -142,7 +161,7 @@ const CheckoutModal = ({ isOpen, onClose, total, cartItems, clearCart, user }) =
                     <label className="text-[9px] uppercase tracking-widest text-[#4B5563] font-bold">Phone Number</label>
                     <div className="flex items-center bg-[#111111] border border-white/5 p-3 gap-3 focus-within:border-[var(--theme-accent)] transition-all">
                       <Phone size={14} className="text-[var(--theme-accent)]" />
-                      <input type="text" value={data.phone} onChange={e => setData({...data, phone: e.target.value})} className="bg-transparent border-none w-full text-xs text-white focus:outline-none" />
+                      <input type="tel" inputMode="numeric" maxLength={10} value={data.phone} onChange={e => setData({...data, phone: e.target.value.replace(/\D/g, '').slice(0, 10)})} className="bg-transparent border-none w-full text-xs text-white focus:outline-none" />
                     </div>
                   </div>
                 </div>
@@ -182,7 +201,7 @@ const CheckoutModal = ({ isOpen, onClose, total, cartItems, clearCart, user }) =
                     <label className="text-[9px] uppercase tracking-widest text-[#4B5563] font-bold">Pincode</label>
                     <div className="flex items-center bg-[#111111] border border-white/5 p-3 gap-3 focus-within:border-[var(--theme-accent)] transition-all">
                       <Building size={14} className="text-[var(--theme-accent)]" />
-                      <input type="text" value={data.pincode} onChange={e => setData({...data, pincode: e.target.value})} className="bg-transparent border-none w-full text-xs text-white focus:outline-none uppercase" />
+                      <input type="text" inputMode="numeric" maxLength={6} value={data.pincode} onChange={e => setData({...data, pincode: e.target.value.replace(/\D/g, '').slice(0, 6)})} className="bg-transparent border-none w-full text-xs text-white focus:outline-none uppercase" />
                     </div>
                   </div>
                 </div>
@@ -219,7 +238,7 @@ const CheckoutModal = ({ isOpen, onClose, total, cartItems, clearCart, user }) =
 
         <div className="p-6 bg-[#111111] border-t border-white/10 flex gap-4">
           {step === 1 ? (
-             <button onClick={() => setStep(2)} className="flex-1 bg-[var(--theme-accent)] hover:bg-white text-black py-4 text-[10px] font-bold uppercase tracking-widest transition-all flex items-center justify-center gap-3">
+             <button type="button" onClick={handleContinueToPayment} className="flex-1 bg-[var(--theme-accent)] hover:bg-white text-black py-4 text-[10px] font-bold uppercase tracking-widest transition-all flex items-center justify-center gap-3">
                CONTINUE TO PAYMENT <ArrowRight size={14} />
              </button>
           ) : (
@@ -278,22 +297,46 @@ const CartPage = () => {
 
       <div className="flex flex-col lg:grid lg:grid-cols-12 gap-10">
         <div className="lg:col-span-8 space-y-4">
-           {cartItems.map(item => (
-             <div key={item._id} className="bg-[#111111] border border-white/5 p-6 flex flex-col md:flex-row items-center gap-6 group hover:border-[var(--theme-accent)]/30 transition-all">
-                <div className="w-20 h-20 bg-[#0A0A0A] p-2 flex-shrink-0 border border-white/5"><img src={item.image} alt="" className="max-h-full max-w-full object-contain mix-blend-screen" /></div>
-                <div className="flex-1">
-                   <p className="text-[var(--theme-accent)] text-[8px] uppercase tracking-widest font-bold mb-1">{item.category}</p>
-                   <h3 className="text-sm font-bold text-white uppercase tracking-wider">{item.title}</h3>
-                </div>
-                <div className="flex items-center border border-white/10 bg-[#0A0A0A]">
-                  <button onClick={() => updateQuantity(item._id, (item.quantity || 1) - 1)} className="px-4 py-2 text-[#4B5563] hover:text-white">-</button>
-                  <span className="w-10 text-center text-white font-bold text-xs">{item.quantity || 1}</span>
-                  <button onClick={() => updateQuantity(item._id, (item.quantity || 1) + 1)} className="px-4 py-2 text-[#4B5563] hover:text-white">+</button>
-                </div>
-                <div className="text-right font-bold text-white w-24">₹{(item.price * (item.quantity || 1)).toLocaleString()}</div>
-                <button onClick={() => removeFromCart(item._id)} className="text-[#4B5563] hover:text-red-500 transition-colors"><Trash2 size={18} /></button>
-             </div>
-           ))}
+           {cartItems.map(item => {
+            const available = item.inventory !== undefined ? item.inventory : 0;
+            return (
+            <div key={item._id} className="bg-[#111111] border border-white/5 p-5 flex flex-col md:flex-row items-center gap-6 group hover:border-[var(--theme-accent)]/30 transition-all">
+              <div className="w-20 h-20 bg-[#0A0A0A] p-2 flex-shrink-0 border border-white/5"><img src={item.image} alt="" className="max-h-full max-w-full object-contain mix-blend-screen" /></div>
+              <div className="flex-1">
+                <p className="text-[var(--theme-accent)] text-[8px] uppercase tracking-widest font-bold mb-1">{item.category}</p>
+                <h3 className="text-sm font-bold text-white uppercase tracking-wide">{item.title}</h3>
+                <p className={`text-xs mt-1 font-bold tracking-wider ${
+                  available > 10 
+                    ? 'text-[var(--theme-accent)]' 
+                    : available > 0 
+                    ? 'text-yellow-400' 
+                    : 'text-red-400'
+                }`}>{available} IN STOCK</p>
+              </div>
+              <div className="flex items-center border border-white/10 bg-[#0A0A0A]">
+                <button 
+                  onClick={() => updateQuantity(item._id, (item.quantity || 1) - 1)} 
+                  className="px-4 py-2 text-[#4B5563] hover:text-white"
+                >
+                  -
+                </button>
+                <span className="w-10 text-center text-white font-bold text-xs">{item.quantity || 1}</span>
+                <button 
+                  onClick={() => {
+                    if ((item.quantity || 1) < available) {
+                      updateQuantity(item._id, (item.quantity || 1) + 1);
+                    }
+                  }} 
+                  className={`px-4 py-2 ${(item.quantity || 1) < available ? 'text-[#4B5563] hover:text-white' : 'text-gray-700 cursor-not-allowed'}`}
+                  disabled={(item.quantity || 1) >= available}
+                >
+                  +
+                </button>
+              </div>
+              <div className="text-right font-bold text-white w-24">₹{(item.price * (item.quantity || 1)).toLocaleString()}</div>
+              <button onClick={() => removeFromCart(item._id)} className="text-[#4B5563] hover:text-red-500 transition-colors"><Trash2 size={18} /></button>
+            </div>
+          )})}
         </div>
 
         <div className="lg:col-span-4">

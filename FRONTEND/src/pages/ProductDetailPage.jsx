@@ -14,8 +14,13 @@ const ProductDetailPage = () => {
   const [ratingHover, setRatingHover] = useState(0);
   const [userRating, setUserRating] = useState(0);
   const [isSubmittingRating, setIsSubmittingRating] = useState(false);
-  const { addToCart } = useCart();
+  const { addToCart, cartItems } = useCart();
   const { user } = useAuth();
+  
+  const cartItem = cartItems.find(item => item._id === id);
+  const inCartQty = cartItem?.quantity || 0;
+  const inventory = product && product.inventory !== undefined ? product.inventory : 0;
+  const availableQty = product ? inventory - inCartQty : 0;
 
   useEffect(() => {
     const fetchProduct = async () => {
@@ -104,16 +109,38 @@ const ProductDetailPage = () => {
               </div>
             </div>
 
+            {/* Inventory Info */}
+            <div className="bg-[#111111] border border-[rgba(255,255,255,0.08)] p-4 rounded-sm">
+              <div className="flex items-center gap-3">
+                <p className={`text-[11px] uppercase tracking-widest font-bold ${
+                  inventory > 10 
+                    ? 'text-[var(--theme-accent)]' 
+                    : inventory > 0 
+                    ? 'text-yellow-400' 
+                    : 'text-red-400'
+                }`}>
+                  {`${inventory} IN STOCK`}
+                </p>
+                {inCartQty > 0 && (
+                  <p className="text-[#9CA3AF] text-[11px] uppercase tracking-widest font-bold">
+                    ({inCartQty} IN CART)
+                  </p>
+                )}
+              </div>
+            </div>
+            
             <div className="flex gap-4">
               <button 
-                onClick={() => addToCart(product)}
-                className="flex-1 bg-[#111111] text-white border border-[rgba(255,255,255,0.2)] hover:border-[var(--theme-accent)] hover:text-[var(--theme-accent)] py-4 font-bold uppercase tracking-widest text-[12px] flex justify-center items-center gap-2 transition-colors rounded-sm"
+                onClick={() => availableQty > 0 && addToCart(product)}
+                disabled={availableQty <= 0}
+                className={`flex-1 bg-[#111111] text-white border border-[rgba(255,255,255,0.2)] hover:border-[var(--theme-accent)] hover:text-[var(--theme-accent)] py-4 font-bold uppercase tracking-widest text-[12px] flex justify-center items-center gap-2 transition-colors rounded-sm ${availableQty <= 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
               >
-                <ShoppingCart size={16} /> ADD TO CART
+                <ShoppingCart size={16} /> {availableQty <= 0 ? 'OUT OF STOCK' : 'ADD TO CART'}
               </button>
               <button 
-                onClick={() => { addToCart(product); navigate('/cart'); }}
-                className="flex-1 bg-[var(--theme-accent)] text-black py-4 font-bold uppercase tracking-widest text-[12px] hover:bg-white shadow-[0_0_15px_rgba(0,255,204,0.2)] transition-colors rounded-sm"
+                onClick={() => availableQty > 0 && (addToCart(product), navigate('/cart'))}
+                disabled={availableQty <= 0}
+                className={`flex-1 bg-[var(--theme-accent)] text-black py-4 font-bold uppercase tracking-widest text-[12px] hover:bg-white shadow-[0_0_15px_rgba(0,255,204,0.2)] transition-colors rounded-sm ${availableQty <= 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
               >
                 BUY NOW
               </button>

@@ -9,10 +9,14 @@ import { useWishlist } from '../context/WishlistContext';
 
 const ProductCard = ({ product }) => {
   const navigate = useNavigate();
-  const { addToCart } = useCart();
+  const { addToCart, cartItems } = useCart();
   const { toggleWishlist, isInWishlist } = useWishlist();
   
   const isWishlisted = isInWishlist(product._id);
+  const cartItem = cartItems.find(item => item._id === product._id);
+  const inCartQty = cartItem?.quantity || 0;
+  const inventory = product.inventory !== undefined ? product.inventory : 0;
+  const availableQty = inventory - inCartQty;
 
   const priceInINR = (Number(product.price)).toLocaleString();
 
@@ -27,13 +31,23 @@ const ProductCard = ({ product }) => {
     >
       {/* Top badges */}
       <div className="absolute top-4 left-4 z-10 flex items-center justify-between w-[calc(100%-2rem)]">
-        {isNew ? (
-          <div className="bg-transparent border border-[var(--theme-accent-secondary)] text-[var(--theme-accent-secondary)] text-[8px] uppercase tracking-widest px-2 py-0.5" style={{ textShadow: '0 0 5px rgba(0, 229, 255, 0.5)' }}>
-            NEW RELEASE
-          </div>
-        ) : (
-          <div></div>
-        )}
+        <div className="flex gap-2">
+          {isNew ? (
+              <div className="bg-transparent border border-[var(--theme-accent-secondary)] text-[var(--theme-accent-secondary)] text-[8px] uppercase tracking-widest px-2 py-0.5" style={{ textShadow: '0 0 5px rgba(0, 229, 255, 0.5)' }}>
+                NEW RELEASE
+              </div>
+            ) : null}
+            
+            {inventory <= 10 && inventory > 0 ? (
+              <div className="bg-transparent border border-yellow-500 text-yellow-400 text-[8px] uppercase tracking-widest px-2 py-0.5">
+                LOW STOCK
+              </div>
+            ) : inventory === 0 ? (
+              <div className="bg-transparent border border-red-500 text-red-400 text-[8px] uppercase tracking-widest px-2 py-0.5">
+                OUT OF STOCK
+              </div>
+            ) : null}
+        </div>
         
         <motion.button 
           whileTap={{ scale: 1.5 }}
@@ -95,19 +109,26 @@ const ProductCard = ({ product }) => {
           {product.title}
         </h3>
         
-        <p className="text-[#9CA3AF] text-xs leading-relaxed line-clamp-2 mb-4">
+        <p className="text-[#9CA3AF] text-xs leading-relaxed line-clamp-2 mb-2">
           {product.description || `Premium quality product designed for optimal performance and durability.`}
         </p>
+        
+        <p className={`text-xs mb-4 font-bold tracking-wider ${inventory > 10 ? 'text-[var(--theme-accent)]' : inventory > 0 ? 'text-yellow-400' : 'text-red-400'}`}>
+                {`${inventory} IN STOCK`}
+              </p>
         
         <div className="mt-auto pt-2 grid grid-cols-[1fr_auto] gap-2">
           <button 
             onClick={(e) => {
               e.stopPropagation();
-              addToCart(product);
+              if (availableQty > 0) {
+                addToCart(product);
+              }
             }}
-            className="bg-transparent border border-[rgba(255,255,255,0.15)] hover:border-[var(--theme-accent)] hover:bg-[rgba(0,255,204,0.05)] text-white text-[10px] uppercase tracking-widest font-semibold py-2.5 flex items-center justify-center transition-all group/btn"
+            disabled={availableQty <= 0}
+            className={`bg-transparent border border-[rgba(255,255,255,0.15)] hover:border-[var(--theme-accent)] hover:bg-[rgba(0,255,204,0.05)] text-white text-[10px] uppercase tracking-widest font-semibold py-2.5 flex items-center justify-center transition-all group/btn ${availableQty <= 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
           >
-            ADD TO CART
+            {availableQty <= 0 ? 'OUT OF STOCK' : 'ADD TO CART'}
           </button>
           <div className="border border-[rgba(255,255,255,0.15)] w-10 flex items-center justify-center bg-[rgba(255,255,255,0.02)]">
             <ShoppingCart size={14} className="text-[#9CA3AF]" />

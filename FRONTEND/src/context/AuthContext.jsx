@@ -112,19 +112,64 @@ export const AuthProvider = ({ children }) => {
   const verifyEmailOTP = async (email, otp) => {
     try {
       const response = await axios.post('/api/auth/verify-email-otp', { email, otp });
+      
+      if (response.data.needsDetails) {
+        return { success: true, needsDetails: true, email };
+      } else {
+        setToken(response.data.token);
+        setUser(response.data.user);
+        localStorage.setItem('token', response.data.token);
+        localStorage.setItem('user', JSON.stringify(response.data.user));
+        return { success: true, needsDetails: false };
+      }
+    } catch (error) {
+      return { success: false, message: error.response?.data?.message || 'Verification failed' };
+    }
+  };
+
+  const completeUserSetup = async (email, name, otp) => {
+    try {
+      const response = await axios.post('/api/auth/complete-user-setup', { email, name, otp });
       setToken(response.data.token);
       setUser(response.data.user);
       localStorage.setItem('token', response.data.token);
       localStorage.setItem('user', JSON.stringify(response.data.user));
       return { success: true };
     } catch (error) {
+      return { success: false, message: error.response?.data?.message || 'Failed to complete setup' };
+    }
+  };
+
+  const sendForgotPasswordOTP = async (email) => {
+    try {
+      const response = await axios.post('/api/auth/forgot-password/send-otp', { email });
+      return { success: true, otp: response.data.otp };
+    } catch (error) {
+      return { success: false, message: error.response?.data?.message || 'Failed to send OTP' };
+    }
+  };
+
+  const verifyForgotPasswordOTP = async (email, otp) => {
+    try {
+      const response = await axios.post('/api/auth/forgot-password/verify-otp', { email, otp });
+      return { success: true };
+    } catch (error) {
       return { success: false, message: error.response?.data?.message || 'Verification failed' };
+    }
+  };
+
+  const resetPassword = async (email, otp, newPassword) => {
+    try {
+      const response = await axios.post('/api/auth/forgot-password/reset', { email, otp, newPassword });
+      return { success: true };
+    } catch (error) {
+      return { success: false, message: error.response?.data?.message || 'Failed to reset password' };
     }
   };
 
   return (
     <AuthContext.Provider value={{ 
-      user, token, login, register, logout, loading, setToken, setUser, updateUser, sendEmailOTP, verifyEmailOTP
+      user, token, login, register, logout, loading, setToken, setUser, updateUser, sendEmailOTP, verifyEmailOTP, completeUserSetup, sendForgotPasswordOTP, verifyForgotPasswordOTP, resetPassword
     }}>
       {children}
     </AuthContext.Provider>

@@ -2,6 +2,177 @@ import User from '../models/user.model.js';
 import Product from '../models/product.model.js';
 import Order from '../models/order.model.js';
 import Activity from '../models/activity.model.js';
+import InventoryTransaction from '../models/inventoryTransaction.model.js';
+
+// Inventory Management Functions
+export const getAllProductsForAdmin = async (req, res) => {
+  try {
+    const products = await Product.find().sort({ createdAt: -1 });
+    res.json(products);
+  } catch (error) {
+    console.error("Get All Products Error:", error);
+    res.status(500).json({ message: "Failed to fetch products" });
+  }
+};
+
+export const getInventoryStats = async (req, res) => {
+  try {
+    const products = await Product.find();
+    
+    // Calculate total inventory value
+    const totalInventoryValue = products.reduce((acc, product) => {
+      return acc + (product.price * (product.inventory || 0));
+    }, 0);
+    
+    // Get day-wise transactions
+    const transactions = await InventoryTransaction.find()
+      .populate('product', 'title price image')
+      .sort({ createdAt: -1 });
+    
+    // Group transactions by day
+    const dayWiseData = {};
+    transactions.forEach(transaction => {
+      const date = new Date(transaction.createdAt).toLocaleDateString('en-IN', { 
+        year: 'numeric', 
+        month: 'long', 
+        day: 'numeric' 
+      });
+      
+      if (!dayWiseData[date]) {
+        dayWiseData[date] = {
+          date,
+          transactions: [],
+          totalAddedValue: 0,
+          totalRemovedValue: 0,
+          productsAdded: 0,
+          productsSold: 0
+        };
+      }
+      
+      dayWiseData[date].transactions.push(transaction);
+      
+      if (transaction.type === 'ADD' || transaction.type === 'RESTOCK') {
+        dayWiseData[date].totalAddedValue += transaction.totalValue;
+        dayWiseData[date].productsAdded += transaction.quantity;
+      } else {
+        dayWiseData[date].totalRemovedValue += transaction.totalValue;
+        dayWiseData[date].productsSold += transaction.quantity;
+      }
+    });
+    
+    // Convert to array and sort
+    const dayWiseArray = Object.values(dayWiseData).sort((a, b) => {
+      return new Date(b.date) - new Date(a.date);
+    });
+    
+    res.json({
+      totalInventoryValue,
+      totalProducts: products.length,
+      dayWiseData: dayWiseArray,
+      transactions
+    });
+  } catch (error) {
+    console.error("Get Inventory Stats Error:", error);
+    res.status(500).json({ message: "Failed to fetch inventory stats" });
+  }
+};
+
+export const updateProduct = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const oldProduct = await Product.findById(id);
+    
+    if (!oldProduct) {
+      return res.status(404).json({ message: "Product not found" });
+    }
+    
+    const updatedProduct = await Product.findByIdAndUpdate(id, req.body, { new: true });
+    
+    // Check if inventory changed
+    if (req.body.inventory !== undefined && req.body.inventory !== oldProduct.inventory) {
+      const quantityDiff = req.body.inventory - oldProduct.inventory;
+      
+      if (quantityDiff > 0) {
+        // Inventory increased
+        await InventoryTransaction.create({
+          product: updatedProduct._id,
+          type: "RESTOCK",
+          quantity: quantityDiff,
+          price: updatedProduct.price,
+          totalValue: updatedProduct.price * quantityDiff
+        });
+      } else if (quantityDiff < 0) {
+        // Inventory decreased
+        await InventoryTransaction.create({
+          product: updatedProduct._id,
+          type: "REMOVE",
+          quantity: Math.abs(quantityDiff),
+          price: updatedProduct.price,
+          totalValue: updatedProduct.price * Math.abs(quantityDiff)
+        });
+      }
+    }
+    
+    res.json(updatedProduct);
+  } catch (error) {
+    console.error("Update Product Error:", error);
+    res.status(500).json({ message: "Failed to update product" });
+  }
+};
+
+export const deleteProduct = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const deletedProduct = await Product.findByIdAndDelete(id);
+    if (!deletedProduct) {
+      return res.status(404).json({ message: "Product not found" });
+    }
+    res.json({ message: "Product deleted successfully" });
+  } catch (error) {
+    console.error("Delete Product Error:", error);
+    res.status(500).json({ message: "Failed to delete product" });
+  }
+};
+
+export const bulkRestockProducts = async (req, res) => {
+  try {
+    const { quantity = 50 } = req.body;
+    
+    // Find products that have inventory 0 or don't have inventory field at all
+    const outOfStockProducts = await Product.find({
+      $or: [
+        { inventory: 0 },
+        { inventory: { $exists: false } }
+      ]
+    });
+    
+    const transactions = [];
+    for (const product of outOfStockProducts) {
+      product.inventory = quantity;
+      await product.save();
+      
+      transactions.push({
+        product: product._id,
+        type: "RESTOCK",
+        quantity: quantity,
+        price: product.price,
+        totalValue: product.price * quantity
+      });
+    }
+    
+    if (transactions.length > 0) {
+      await InventoryTransaction.insertMany(transactions);
+    }
+    
+    res.json({
+      message: `Successfully restocked ${outOfStockProducts.length} products`,
+      count: outOfStockProducts.length
+    });
+  } catch (error) {
+    console.error("Bulk Restock Error:", error);
+    res.status(500).json({ message: "Failed to bulk restock products" });
+  }
+};
 
 export const grantAdminAccess = async (req, res) => {
     try {

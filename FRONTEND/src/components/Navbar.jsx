@@ -6,6 +6,8 @@ import { useAuth } from '../context/AuthContext';
 import { useWishlist } from '../context/WishlistContext';
 import { AnimatePresence, motion } from 'framer-motion';
 import axiosInstance from '../utils/axiosInstance';
+import toast from 'react-hot-toast';
+import { validateSearchQuery } from '../utils/validation';
 
 const Navbar = ({ onToggleChat, isChatOpen }) => {
   const navigate = useNavigate();
@@ -117,6 +119,10 @@ const Navbar = ({ onToggleChat, isChatOpen }) => {
   }, [searchQuery]);
 
   const handleSearchChange = (val) => {
+    if (val.length > 100) {
+      toast.error('Search must be at most 100 characters.');
+      return;
+    }
     setSearchQuery(val);
     if (location.pathname === '/store') {
       navigate(`/store?search=${encodeURIComponent(val.trim())}`, { replace: true });
@@ -124,11 +130,15 @@ const Navbar = ({ onToggleChat, isChatOpen }) => {
   };
 
   const handleSearchSubmit = (e) => {
-    if (e.key === 'Enter' && searchQuery.trim()) {
-      setShowSuggestions(false);
-      if (location.pathname !== '/store') {
-        navigate(`/store?search=${encodeURIComponent(searchQuery.trim())}`);
-      }
+    if (e.key !== 'Enter') return;
+    const searchCheck = validateSearchQuery(searchQuery);
+    if (!searchCheck.valid) {
+      if (searchQuery.trim()) toast.error(searchCheck.message);
+      return;
+    }
+    setShowSuggestions(false);
+    if (location.pathname !== '/store') {
+      navigate(`/store?search=${encodeURIComponent(searchCheck.value)}`);
     }
   };
 

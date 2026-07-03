@@ -5,6 +5,8 @@ import { useAuth } from '../context/AuthContext';
 import axiosInstance from '../utils/axiosInstance';
 import ProductCard from '../components/ProductCard';
 import { motion, AnimatePresence } from 'framer-motion';
+import toast from 'react-hot-toast';
+import { validatePriceRange } from '../utils/validation';
 
 const StorePage = () => {
   const [filteredProducts, setFilteredProducts] = useState([]);
@@ -53,6 +55,11 @@ const StorePage = () => {
   // Effect to fetch filtered data from backend
   useEffect(() => {
     const fetchFiltered = async () => {
+      const priceCheck = validatePriceRange(minPrice, maxPrice);
+      if (!priceCheck.valid) {
+        return;
+      }
+
       if (page === 1) setIsLoading(true);
       else setIsLoadingMore(true);
 
@@ -61,8 +68,8 @@ const StorePage = () => {
         if (selectedCategory !== 'All Products') params.category = selectedCategory;
         if (searchQuery) params.search = searchQuery;
         if (sortBy !== 'relevance') params.sort = sortBy;
-        if (minPrice) params.minPrice = minPrice;
-        if (maxPrice) params.maxPrice = maxPrice;
+        if (minPrice !== '') params.minPrice = minPrice;
+        if (maxPrice !== '') params.maxPrice = maxPrice;
 
         const response = await axiosInstance.get('/api/products', { params });
         const { products, totalPages: fetchedTotalPages, totalProducts: fetchedTotalCount } = response.data;
@@ -99,6 +106,13 @@ const StorePage = () => {
   const handleLoadMore = () => {
     if (page < totalPages) {
       setPage(prev => prev + 1);
+    }
+  };
+
+  const handlePriceBlur = () => {
+    const priceCheck = validatePriceRange(minPrice, maxPrice);
+    if (!priceCheck.valid) {
+      toast.error(priceCheck.message);
     }
   };
 
@@ -204,17 +218,21 @@ const StorePage = () => {
                     <div className="flex items-center gap-2 mb-4">
                       <input 
                         type="number" 
+                        min="0"
                         placeholder="Min ₹" 
                         value={minPrice}
                         onChange={(e) => setMinPrice(e.target.value)}
+                        onBlur={handlePriceBlur}
                         className="w-full bg-[#0A0A0A] border border-[rgba(255,255,255,0.1)] px-3 py-2 text-white focus:outline-none focus:border-[var(--theme-accent)] transition-colors"
                       />
                       <span className="text-[#9CA3AF]">-</span>
                       <input 
                         type="number" 
+                        min="0"
                         placeholder="Max ₹" 
                         value={maxPrice}
                         onChange={(e) => setMaxPrice(e.target.value)}
+                        onBlur={handlePriceBlur}
                         className="w-full bg-[#0A0A0A] border border-[rgba(255,255,255,0.1)] px-3 py-2 text-white focus:outline-none focus:border-[var(--theme-accent)] transition-colors"
                       />
                     </div>

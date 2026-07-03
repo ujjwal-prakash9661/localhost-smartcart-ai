@@ -6,6 +6,7 @@ const schema = new mongoose.Schema({
     description : String,
     image : String,
     category : String,
+    inventory: { type: Number, default: 0 },
     reviews: [{
         user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
         rating: { type: Number, required: true },
